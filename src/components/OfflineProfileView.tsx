@@ -13,7 +13,8 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { LANGUAGE_LIST, LANGUAGE_META } from '../data/languages/meta';
+import { APP_VERSION, SW_CACHE_VERSION } from '../constants/version';
+import { LANGUAGE_LIST } from '../data/languages/meta';
 import { formatBytes } from '../lib/progress';
 import type {
   LanguageCode,
@@ -21,7 +22,8 @@ import type {
   SyncQueueItem,
   UserProfile,
 } from '../types';
-import { getInstalledVoicesReport, speakLocal } from '../utils/speech';
+import { getInstalledVoicesReport } from '../utils/speech';
+import { speakText, TTS_TEST_PHRASES } from '../utils/tts';
 import { LanguageEmblem } from './LanguageEmblem';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -60,6 +62,8 @@ export function OfflineProfileView({
   );
   const [showArchGuide, setShowArchGuide] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [voiceTestStatus, setVoiceTestStatus] = useState<string | null>(null);
+  const [voiceTestError, setVoiceTestError] = useState<string | null>(null);
 
   useEffect(() => {
     setNameDraft(profile.displayName);
@@ -96,7 +100,10 @@ export function OfflineProfileView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Stockage local IndexedDB · Service Worker cache-first
+            Stockage local IndexedDB · Service Worker cache-first ({SW_CACHE_VERSION}) · Version{' '}
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+              {APP_VERSION}
+            </span>
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             Profil & Hors-ligne
@@ -267,6 +274,59 @@ export function OfflineProfileView({
         </section>
       </div>
 
+      {/* Direct TTS Voice Test Section (bypasses any voice detection) */}
+      <section className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Test audio direct (FR / EN / ES / DE)
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Appelle directement <span className="font-mono">speechSynthesis.speak()</span> sans aucune détection préalable.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            Version {APP_VERSION} · Cache SW {SW_CACHE_VERSION}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {(['fr', 'en', 'es', 'de'] as LanguageCode[]).map((code) => {
+            const preset = TTS_TEST_PHRASES[code];
+            return (
+              <button
+                key={code}
+                type="button"
+                onClick={() => {
+                  setVoiceTestError(null);
+                  setVoiceTestStatus(`Lecture : « ${preset.text} » (${preset.lang})`);
+                  speakText(preset.text, preset.lang, profile.speechRate, {
+                    onError: (err) => {
+                      setVoiceTestError(`Erreur audio (${preset.lang}) : ${err}`);
+                    },
+                  });
+                }}
+                className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:text-indigo-200 dark:border-indigo-400/30 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4 shrink-0" />
+                <span>TEST VOIX {preset.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {voiceTestStatus && !voiceTestError && (
+          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+            {voiceTestStatus}
+          </p>
+        )}
+        {voiceTestError && (
+          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+            {voiceTestError}
+          </p>
+        )}
+      </section>
+
       {/* Offline Language Pack Manager */}
       <section className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -328,7 +388,7 @@ export function OfflineProfileView({
                       {pack?.vocabCount || 104} fiches · Voix :{' '}
                       {voice?.bestName
                         ? `${voice.bestName}${voice.isLocal ? ' (locale)' : ''}`
-                        : 'fallback phonétique API'}
+                        : `Voix système (${TTS_TEST_PHRASES[lang.code].lang})`}
                     </p>
                     {isDownloading && (
                       <div className="mt-2.5 max-w-xs space-y-1">
@@ -349,13 +409,15 @@ export function OfflineProfileView({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() =>
-                      speakLocal(
-                        LANGUAGE_META[lang.code].nativeName,
-                        lang.code,
-                        profile.speechRate
-                      )
-                    }
+                    onClick={() => {
+                      const preset = TTS_TEST_PHRASES[lang.code];
+                      setVoiceTestError(null);
+                      speakText(preset.text, preset.lang, profile.speechRate, {
+                        onError: (err) => {
+                          setVoiceTestError(`Erreur audio (${preset.lang}) : ${err}`);
+                        },
+                      });
+                    }}
                     aria-label={`Tester la voix ${lang.name}`}
                     className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
                   >
@@ -483,10 +545,10 @@ export function OfflineProfileView({
         {showArchGuide && (
           <div className="px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             <p>
-              <strong>Persistance locale :</strong> Dexie.js pilote IndexedDB (<span className="font-mono text-xs">verba-offline-db-v1</span>) pour les 104 chapitres, la progression, les erreurs, les cartes SM-2 et la file de sync. Le Service Worker <span className="font-mono text-xs">sw.js</span> applique une stratégie <em>cache-first</em> sur le shell applicatif et les packs.
+              <strong>Persistance locale :</strong> Dexie.js pilote IndexedDB (<span className="font-mono text-xs">verba-offline-db-v1</span>) pour les 104 chapitres, la progression, les erreurs, les cartes SM-2 et la file de sync. Le Service Worker <span className="font-mono text-xs">sw.js</span> (<span className="font-mono text-xs">{SW_CACHE_VERSION}</span> · app <span className="font-mono text-xs">{APP_VERSION}</span>) applique une stratégie <em>network-first</em> sur le shell HTML et <em>cache-first</em> sur les ressources.
             </p>
             <p>
-              <strong>Audio hors ligne :</strong> la synthèse utilise exclusivement Web Speech API avec priorité aux voix locales du système (<span className="font-mono text-xs">localService: true</span>) et repli visuel phonétique API si aucune voix n’est installée.
+              <strong>Audio Web Speech API :</strong> chaque bouton déclenche directement <span className="font-mono text-xs">speechSynthesis.speak()</span> avec la langue forcée (<span className="font-mono text-xs">fr-FR, en-US, es-ES, de-DE</span>) sans bloquer si la liste des voix n’est pas encore chargée.
             </p>
             <div className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto space-y-1">
               <p>npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/ios</p>

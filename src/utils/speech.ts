@@ -1,13 +1,5 @@
-import { LANGUAGE_META } from '../data/languages/meta';
 import type { LanguageCode } from '../types';
-
-export interface SpeakResult {
-  supported: boolean;
-  usedFallback: boolean;
-  voiceName: string | null;
-  voiceLang: string | null;
-  isLocalVoice: boolean;
-}
+import { resolveTTSLang, speakText, stopTTS, type SpeakCallbacks } from './tts';
 
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -22,135 +14,60 @@ function getVoicesList(): SpeechSynthesisVoice[] {
   }
 }
 
-export function pickBestLocalVoice(lang: LanguageCode): SpeechSynthesisVoice | null {
-  const meta = LANGUAGE_META[lang];
+export function pickBestVoice(lang: LanguageCode): SpeechSynthesisVoice | null {
+  const bcp47 = resolveTTSLang(lang);
   const voices = getVoicesList();
   if (!voices.length) return null;
-
-  const targetLower = meta.speechLang.toLowerCase();
-  const fallbacksLower = meta.fallbackSpeechLangs.map((l) => l.toLowerCase());
-
-  const exactLocal = voices.find(
-    (v) => v.localService && v.lang.toLowerCase() === targetLower
+  return (
+    voices.find((v) => v.lang === bcp47) ||
+    voices.find((v) => v.lang.startsWith(bcp47.slice(0, 2))) ||
+    null
   );
-  if (exactLocal) return exactLocal;
-
-  const fallbackLocal = voices.find(
-    (v) =>
-      v.localService &&
-      fallbacksLower.some(
-        (fb) => v.lang.toLowerCase() === fb || v.lang.toLowerCase().startsWith(fb.split('-')[0])
-      )
-  );
-  if (fallbackLocal) return fallbackLocal;
-
-  const exactRemote = voices.find((v) => v.lang.toLowerCase() === targetLower);
-  if (exactRemote) return exactRemote;
-
-  const prefixMatch = voices.find((v) =>
-    v.lang.toLowerCase().startsWith(lang.toLowerCase())
-  );
-  return prefixMatch || null;
 }
 
 export function getInstalledVoicesReport(): Record<
   LanguageCode,
-  { count: number; bestName: string | null; isLocal: boolean }
+  { count: number; bestName: string | null; isLocal: boolean; bcp47: string }
 > {
   const langs: LanguageCode[] = ['fr', 'en', 'es', 'de'];
   const voices = getVoicesList();
   const report = {} as Record<
     LanguageCode,
-    { count: number; bestName: string | null; isLocal: boolean }
+    { count: number; bestName: string | null; isLocal: boolean; bcp47: string }
   >;
 
   for (const code of langs) {
+    const bcp47 = resolveTTSLang(code);
     const matches = voices.filter((v) =>
-      v.lang.toLowerCase().startsWith(code.toLowerCase())
+      v.lang.toLowerCase().startsWith(bcp47.slice(0, 2).toLowerCase())
     );
-    const best = pickBestLocalVoice(code);
+    const best = pickBestVoice(code);
     report[code] = {
       count: matches.length,
       bestName: best ? best.name : null,
       isLocal: Boolean(best?.localService),
+      bcp47,
     };
   }
   return report;
 }
 
+/**
+ * Délègue directement à tts.ts sans jamais bloquer si getVoices() est vide.
+ */
 export function speakLocal(
   text: string,
   lang: LanguageCode,
   rate: 0.7 | 1.0 = 1.0,
-  onEnd?: () => void
-): SpeakResult {
-  if (!isSpeechSupported()) {
-    onEnd?.();
-    return {
-      supported: false,
-      usedFallback: true,
-      voiceName: null,
-      voiceLang: null,
-      isLocalVoice: false,
-    };
-  }
-
-  try {
-    window.speechSynthesis.cancel();
-    const voice = pickBestLocalVoice(lang);
-    const meta = LANGUAGE_META[lang];
-
-    if (!voice) {
-      // Still attempt utterance in browsers that synthesize default voice asynchronously
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = meta.speechLang;
-      utterance.rate = rate;
-      utterance.onend = () => onEnd?.();
-      utterance.onerror = () => onEnd?.();
-      window.speechSynthesis.speak(utterance);
-      // Signal fallback so UI also reveals the IPA phonetic guide cleanly
-      return {
-        supported: true,
-        usedFallback: true,
-        voiceName: null,
-        voiceLang: meta.speechLang,
-        isLocalVoice: false,
-      };
-    }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.rate = rate;
-    utterance.onend = () => onEnd?.();
-    utterance.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utterance);
-
-    return {
-      supported: true,
-      usedFallback: false,
-      voiceName: voice.name,
-      voiceLang: voice.lang,
-      isLocalVoice: voice.localService,
-    };
-  } catch {
-    onEnd?.();
-    return {
-      supported: false,
-      usedFallback: true,
-      voiceName: null,
-      voiceLang: null,
-      isLocalVoice: false,
-    };
-  }
+  onEndOrCallbacks?: (() => void) | SpeakCallbacks
+): void {
+  const callbacks =
+    typeof onEndOrCallbacks === 'function'
+      ? { onEnd: onEndOrCallbacks }
+      : onEndOrCallbacks;
+  speakText(text, lang, rate, callbacks);
 }
 
 export function stopSpeech(): void {
-  if (isSpeechSupported()) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // Ignore cancellation errors in restricted WebViews
-    }
-  }
+  stopTTS();
 }

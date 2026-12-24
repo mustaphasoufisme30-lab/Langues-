@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'verba-shell-v1';
-const PACK_CACHE = 'verba-packs-v1';
+const CACHE_VERSION = 'verba-shell-v2';
+const PACK_CACHE = 'verba-packs-v2';
 
 const APP_SHELL_URLS = [
   '/',
@@ -52,21 +52,18 @@ self.addEventListener('fetch', (event) => {
   // Ignore Vite HMR or websocket requests
   if (url.pathname.startsWith('/@') || url.pathname.includes('__vite')) return;
 
-  // Navigation requests: cache-first with network update, fallback to cached index.html
+  // Navigation requests: network-first so installed PWAs always load latest JS bundles when online, fallback to cached index.html offline
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match('/index.html').then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE_VERSION).then((cache) => cache.put('/index.html', copy));
-            }
-            return response;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
-      })
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put('/index.html', copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('/index.html'))
     );
     return;
   }

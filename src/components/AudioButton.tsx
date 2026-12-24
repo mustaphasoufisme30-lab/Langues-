@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Volume2, Square } from 'lucide-react';
 import type { LanguageCode } from '../types';
-import { speakLocal, stopSpeech } from '../utils/speech';
+import { speakText, stopTTS } from '../utils/tts';
 
 interface AudioButtonProps {
   text: string;
@@ -27,75 +27,86 @@ export function AudioButton({
   showRateControl = false,
 }: AudioButtonProps) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [fallbackNote, setFallbackNote] = useState<string | null>(null);
-  const fallbackTimerRef = useRef<number | null>(null);
+  const [ttsError, setTtsError] = useState<string | null>(null);
+  const safetyTimerRef = useRef<number | null>(null);
+
+  const clearSafetyTimer = () => {
+    if (safetyTimerRef.current !== null) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    stopSpeech();
-    if (fallbackTimerRef.current !== null) {
-      window.clearTimeout(fallbackTimerRef.current);
-      fallbackTimerRef.current = null;
-    }
+    clearSafetyTimer();
     setIsPlaying(false);
-    setFallbackNote(null);
+    setTtsError(null);
 
     return () => {
-      stopSpeech();
-      if (fallbackTimerRef.current !== null) {
-        window.clearTimeout(fallbackTimerRef.current);
-        fallbackTimerRef.current = null;
-      }
+      clearSafetyTimer();
+      stopTTS();
     };
   }, [text, lang]);
 
   const handlePlay = () => {
     if (isPlaying) {
-      stopSpeech();
-      if (fallbackTimerRef.current !== null) {
-        window.clearTimeout(fallbackTimerRef.current);
-        fallbackTimerRef.current = null;
-      }
+      stopTTS();
+      clearSafetyTimer();
       setIsPlaying(false);
       return;
     }
 
     setIsPlaying(true);
-    setFallbackNote(null);
+    setTtsError(null);
+    clearSafetyTimer();
 
-    const result = speakLocal(text, lang, rate, () => {
+    // Sécurité visuelle uniquement si le navigateur n'émet jamais onend
+    safetyTimerRef.current = window.setTimeout(() => {
       setIsPlaying(false);
-    });
+      safetyTimerRef.current = null;
+    }, 8000);
 
-    if (result.usedFallback) {
-      setFallbackNote(
-        phonetic
-          ? `Voix locale absente — guide phonétique : ${phonetic}`
-          : 'Voix locale absente sur cet appareil'
-      );
-      fallbackTimerRef.current = window.setTimeout(() => {
+    speakText(text, lang, rate, {
+      onEnd: () => {
+        clearSafetyTimer();
         setIsPlaying(false);
-        fallbackTimerRef.current = null;
-      }, 1200);
-    }
+      },
+      onError: (code) => {
+        clearSafetyTimer();
+        setIsPlaying(false);
+        setTtsError(
+          phonetic
+            ? `Lecture audio interrompue (${code}) · ${phonetic}`
+            : `Lecture audio interrompue (${code})`
+        );
+      },
+    });
   };
 
   if (compact) {
     return (
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          handlePlay();
-        }}
-        aria-label={ariaLabel ?? `Écouter « ${text} »`}
-        className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-          isPlaying
-            ? 'bg-indigo-600 text-white border-indigo-600'
-            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
-        }`}
-      >
-        {isPlaying ? <Square className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-      </button>
+      <div className="inline-flex flex-col items-end gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            handlePlay();
+          }}
+          aria-label={ariaLabel ?? `Écouter « ${text} »`}
+          className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+            isPlaying
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
+          }`}
+        >
+          {isPlaying ? <Square className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+        {ttsError && (
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            {ttsError}
+          </span>
+        )}
+      </div>
     );
   }
 
@@ -132,9 +143,9 @@ export function AudioButton({
         )}
       </div>
 
-      {fallbackNote && (
-        <p className="text-xs font-mono text-amber-700 dark:text-amber-300">
-          {fallbackNote}
+      {ttsError && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {ttsError}
         </p>
       )}
     </div>

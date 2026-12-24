@@ -1,4 +1,5 @@
 import { db } from './database';
+import { SW_PACK_CACHE_NAME } from '../constants/version';
 import { LANGUAGE_LIST, LANGUAGE_META } from '../data/languages/meta';
 import {
   buildAllChaptersForLanguage,
@@ -69,7 +70,7 @@ async function enqueueSync(
 async function cachePackMetadata(lang: LanguageCode, chapters: Chapter[]): Promise<void> {
   if (typeof caches === 'undefined') return;
   try {
-    const cache = await caches.open('verba-packs-v1');
+    const cache = await caches.open(SW_PACK_CACHE_NAME);
     const body = JSON.stringify({ lang, updatedAt: Date.now(), chapters });
     await cache.put(
       `/offline-packs/${lang}.json`,
@@ -85,7 +86,7 @@ async function cachePackMetadata(lang: LanguageCode, chapters: Chapter[]): Promi
 async function deletePackFromCache(lang: LanguageCode): Promise<void> {
   if (typeof caches === 'undefined') return;
   try {
-    const cache = await caches.open('verba-packs-v1');
+    const cache = await caches.open(SW_PACK_CACHE_NAME);
     await cache.delete(`/offline-packs/${lang}.json`);
   } catch {
     // Ignore cache deletion error
