@@ -1,0 +1,6 @@
+{
+  "name": "Verba",
+  "description": "Application mobile progressive 100 % hors ligne pour apprendre le français, l'anglais, l'espagnol et l'allemand de A à Z avec répétition espacée SM-2 et audio local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

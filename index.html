@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Formation des langues — Apprendre 4 langues de A à Z hors ligne</title>
+    <meta
+      name="description"
+      content="Application mobile progressive 100 % hors ligne pour apprendre le français, l'anglais, l'espagnol et l'allemand de A à Z avec répétition espacée SM-2 et audio local."
+    />
+    <meta property="og:title" content="Formation des langues — Apprendre 4 langues de A à Z hors ligne" />
+    <meta
+      property="og:description"
+      content="Application mobile progressive 100 % hors ligne pour apprendre le français, l'anglais, l'espagnol et l'allemand de A à Z avec répétition espacée SM-2 et audio local."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#4F46E5" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Formation des langues" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('verba-theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+          var savedDir = localStorage.getItem('verba-dir');
+          if (savedDir === 'rtl' || savedDir === 'ltr') {
+            document.documentElement.dir = savedDir;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F8FAFC] text-slate-900 dark:bg-[#0F172A] dark:text-slate-100 antialiased selection:bg-indigo-500/20 selection:text-indigo-700 dark:selection:text-indigo-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

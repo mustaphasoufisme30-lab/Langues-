@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from 'react';
+import { Volume2, Square } from 'lucide-react';
+import type { LanguageCode } from '../types';
+import { speakLocal, stopSpeech } from '../utils/speech';
+
+interface AudioButtonProps {
+  text: string;
+  lang: LanguageCode;
+  rate: 0.7 | 1.0;
+  phonetic?: string;
+  label?: string;
+  ariaLabel?: string;
+  compact?: boolean;
+  onRateToggle?: () => void;
+  showRateControl?: boolean;
+}
+
+export function AudioButton({
+  text,
+  lang,
+  rate,
+  phonetic,
+  label = 'Écouter',
+  ariaLabel,
+  compact = false,
+  onRateToggle,
+  showRateControl = false,
+}: AudioButtonProps) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [fallbackNote, setFallbackNote] = useState<string | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    stopSpeech();
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+    setIsPlaying(false);
+    setFallbackNote(null);
+
+    return () => {
+      stopSpeech();
+      if (fallbackTimerRef.current !== null) {
+        window.clearTimeout(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
+      }
+    };
+  }, [text, lang]);
+
+  const handlePlay = () => {
+    if (isPlaying) {
+      stopSpeech();
+      if (fallbackTimerRef.current !== null) {
+        window.clearTimeout(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
+      }
+      setIsPlaying(false);
+      return;
+    }
+
+    setIsPlaying(true);
+    setFallbackNote(null);
+
+    const result = speakLocal(text, lang, rate, () => {
+      setIsPlaying(false);
+    });
+
+    if (result.usedFallback) {
+      setFallbackNote(
+        phonetic
+          ? `Voix locale absente — guide phonétique : ${phonetic}`
+          : 'Voix locale absente sur cet appareil'
+      );
+      fallbackTimerRef.current = window.setTimeout(() => {
+        setIsPlaying(false);
+        fallbackTimerRef.current = null;
+      }, 1200);
+    }
+  };
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          handlePlay();
+        }}
+        aria-label={ariaLabel ?? `Écouter « ${text} »`}
+        className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+          isPlaying
+            ? 'bg-indigo-600 text-white border-indigo-600'
+            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
+        }`}
+      >
+        {isPlaying ? <Square className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="inline-flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handlePlay}
+          aria-label={ariaLabel ?? `${label} « ${text} » à vitesse ${rate}x`}
+          className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            isPlaying
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:border-indigo-400/30 dark:hover:bg-indigo-500/25'
+          }`}
+        >
+          {isPlaying ? (
+            <Square className="w-4 h-4 shrink-0" />
+          ) : (
+            <Volume2 className="w-4 h-4 shrink-0" />
+          )}
+          <span>{isPlaying ? 'Lecture…' : label}</span>
+        </button>
+
+        {showRateControl && onRateToggle && (
+          <button
+            type="button"
+            onClick={onRateToggle}
+            aria-label={`Changer la vitesse audio, actuellement ${rate}x`}
+            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-mono tabular-nums font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {rate === 0.7 ? '0.7×' : '1.0×'}
+          </button>
+        )}
+      </div>
+
+      {fallbackNote && (
+        <p className="text-xs font-mono text-amber-700 dark:text-amber-300">
+          {fallbackNote}
+        </p>
+      )}
+    </div>
+  );
+}
