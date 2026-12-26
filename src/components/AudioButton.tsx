@@ -29,6 +29,7 @@ export function AudioButton({
   const [isPlaying, setIsPlaying] = useState(false);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const safetyTimerRef = useRef<number | null>(null);
+  const playbackIdRef = useRef<number | null>(null);
 
   const clearSafetyTimer = () => {
     if (safetyTimerRef.current !== null) {
@@ -44,13 +45,20 @@ export function AudioButton({
 
     return () => {
       clearSafetyTimer();
-      stopTTS();
+      // N'annule que la lecture lancée par CE bouton (évite de couper l'audio globalement)
+      if (playbackIdRef.current !== null) {
+        stopTTS(playbackIdRef.current);
+        playbackIdRef.current = null;
+      }
     };
   }, [text, lang]);
 
   const handlePlay = () => {
     if (isPlaying) {
-      stopTTS();
+      if (playbackIdRef.current !== null) {
+        stopTTS(playbackIdRef.current);
+        playbackIdRef.current = null;
+      }
       clearSafetyTimer();
       setIsPlaying(false);
       return;
@@ -64,14 +72,20 @@ export function AudioButton({
     safetyTimerRef.current = window.setTimeout(() => {
       setIsPlaying(false);
       safetyTimerRef.current = null;
-    }, 8000);
+    }, 9000);
 
-    speakText(text, lang, rate, {
+    const id = speakText(text, lang, rate, {
       onEnd: () => {
+        if (playbackIdRef.current === id) {
+          playbackIdRef.current = null;
+        }
         clearSafetyTimer();
         setIsPlaying(false);
       },
       onError: (code) => {
+        if (playbackIdRef.current === id) {
+          playbackIdRef.current = null;
+        }
         clearSafetyTimer();
         setIsPlaying(false);
         setTtsError(
@@ -81,6 +95,7 @@ export function AudioButton({
         );
       },
     });
+    playbackIdRef.current = id;
   };
 
   if (compact) {

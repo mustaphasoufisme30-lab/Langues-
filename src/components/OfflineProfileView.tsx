@@ -22,8 +22,9 @@ import type {
   SyncQueueItem,
   UserProfile,
 } from '../types';
+import { checkAndApplySWUpdate } from '../utils/registerSW';
 import { getInstalledVoicesReport } from '../utils/speech';
-import { speakText, TTS_TEST_PHRASES } from '../utils/tts';
+import { speakText, TTS_TEST_PHRASES, type TTSDiagnosticInfo } from '../utils/tts';
 import { LanguageEmblem } from './LanguageEmblem';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -64,6 +65,9 @@ export function OfflineProfileView({
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [voiceTestStatus, setVoiceTestStatus] = useState<string | null>(null);
   const [voiceTestError, setVoiceTestError] = useState<string | null>(null);
+  const [voiceDiag, setVoiceDiag] = useState<TTSDiagnosticInfo | null>(null);
+  const [swUpdateStatus, setSwUpdateStatus] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   useEffect(() => {
     setNameDraft(profile.displayName);
@@ -282,13 +286,43 @@ export function OfflineProfileView({
               Test audio direct (FR / EN / ES / DE)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Appelle directement <span className="font-mono">speechSynthesis.speak()</span> sans aucune détection préalable.
+              Appelle directement <span className="font-mono">speechSynthesis.speak()</span> avec réveil audio PWA et reprise auto sans voix forcée si échec.
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-            Version {APP_VERSION} · Cache SW {SW_CACHE_VERSION}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+              Version {APP_VERSION} · Cache SW {SW_CACHE_VERSION}
+            </span>
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={async () => {
+                setCheckingUpdate(true);
+                setSwUpdateStatus('Vérification…');
+                const result = await checkAndApplySWUpdate();
+                setCheckingUpdate(false);
+                if (result === 'updating') {
+                  setSwUpdateStatus('Mise à jour détectée, rechargement…');
+                } else if (result === 'up-to-date') {
+                  setSwUpdateStatus('Version à jour.');
+                } else {
+                  setSwUpdateStatus('Service Worker indisponible dans ce contexte.');
+                }
+                window.setTimeout(() => setSwUpdateStatus(null), 3500);
+              }}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              <span>Actualiser</span>
+            </button>
+          </div>
         </div>
+
+        {swUpdateStatus && (
+          <p className="text-xs font-mono text-indigo-700 dark:text-indigo-300">
+            {swUpdateStatus}
+          </p>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {(['fr', 'en', 'es', 'de'] as LanguageCode[]).map((code) => {
@@ -301,6 +335,9 @@ export function OfflineProfileView({
                   setVoiceTestError(null);
                   setVoiceTestStatus(`Lecture : « ${preset.text} » (${preset.lang})`);
                   speakText(preset.text, preset.lang, profile.speechRate, {
+                    onDiagnostic: (info) => {
+                      setVoiceDiag(info);
+                    },
                     onError: (err) => {
                       setVoiceTestError(`Erreur audio (${preset.lang}) : ${err}`);
                     },
@@ -316,13 +353,20 @@ export function OfflineProfileView({
         </div>
 
         {voiceTestStatus && !voiceTestError && (
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+          <p className="text-xs text-slate-600 dark:text-slate-300 font-mono">
             {voiceTestStatus}
           </p>
         )}
         {voiceTestError && (
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+          <p className="text-xs text-rose-600 dark:text-rose-400 font-mono">
             {voiceTestError}
+          </p>
+        )}
+        {voiceDiag && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono leading-relaxed">
+            Mode : {voiceDiag.standalone ? 'PWA standalone' : 'Navigateur'} · Langue : {voiceDiag.lang} · Voix système détectées : {voiceDiag.voicesCount} · Voix utilisée : {voiceDiag.voiceUsed ?? 'par défaut OS'} · État : {voiceDiag.status}
+            {voiceDiag.retriedWithoutVoice ? ' (relance sans voix forcée)' : ''}
+            {voiceDiag.errorCode ? ` · Détail : ${voiceDiag.errorCode}` : ''}
           </p>
         )}
       </section>

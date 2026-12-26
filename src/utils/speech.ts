@@ -1,5 +1,10 @@
 import type { LanguageCode } from '../types';
-import { resolveTTSLang, speakText, stopTTS, type SpeakCallbacks } from './tts';
+import {
+  normalizeLangTag,
+  resolveTTSLang,
+  selectBestVoice,
+} from './ttsCore';
+import { speakText, stopTTS, type SpeakCallbacks } from './tts';
 
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -17,12 +22,7 @@ function getVoicesList(): SpeechSynthesisVoice[] {
 export function pickBestVoice(lang: LanguageCode): SpeechSynthesisVoice | null {
   const bcp47 = resolveTTSLang(lang);
   const voices = getVoicesList();
-  if (!voices.length) return null;
-  return (
-    voices.find((v) => v.lang === bcp47) ||
-    voices.find((v) => v.lang.startsWith(bcp47.slice(0, 2))) ||
-    null
-  );
+  return selectBestVoice(voices, bcp47);
 }
 
 export function getInstalledVoicesReport(): Record<
@@ -38,10 +38,12 @@ export function getInstalledVoicesReport(): Record<
 
   for (const code of langs) {
     const bcp47 = resolveTTSLang(code);
-    const matches = voices.filter((v) =>
-      v.lang.toLowerCase().startsWith(bcp47.slice(0, 2).toLowerCase())
-    );
-    const best = pickBestVoice(code);
+    const base = normalizeLangTag(bcp47).split('-')[0];
+    const matches = voices.filter((v) => {
+      const norm = normalizeLangTag(v.lang);
+      return norm === base || norm.startsWith(`${base}-`);
+    });
+    const best = selectBestVoice(voices, bcp47);
     report[code] = {
       count: matches.length,
       bestName: best ? best.name : null,
@@ -60,14 +62,14 @@ export function speakLocal(
   lang: LanguageCode,
   rate: 0.7 | 1.0 = 1.0,
   onEndOrCallbacks?: (() => void) | SpeakCallbacks
-): void {
+): number {
   const callbacks =
     typeof onEndOrCallbacks === 'function'
       ? { onEnd: onEndOrCallbacks }
       : onEndOrCallbacks;
-  speakText(text, lang, rate, callbacks);
+  return speakText(text, lang, rate, callbacks);
 }
 
-export function stopSpeech(): void {
-  stopTTS();
+export function stopSpeech(playbackId?: number): void {
+  stopTTS(playbackId);
 }
