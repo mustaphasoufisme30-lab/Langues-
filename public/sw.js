@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'verba-shell-v4';
-const PACK_CACHE = 'verba-packs-v4';
+const CACHE_VERSION = 'verba-shell-v5';
+const PACK_CACHE = 'verba-packs-v5';
 
 const APP_SHELL_URLS = [
   '/',
@@ -12,15 +12,61 @@ const APP_SHELL_URLS = [
   '/apple-touch-icon.png',
 ];
 
+function isAuthOrRedirectUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const u = new URL(rawUrl);
+    if (u.origin !== self.location.origin && (u.hostname.endsWith('vercel.com') || u.pathname.includes('sso-api'))) {
+      return true;
+    }
+    if (u.pathname.startsWith('/.well-known/vercel') || u.pathname.startsWith('/_vercel/')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function isCacheableSameOriginResponse(response, request) {
+  if (!response) return false;
+  if (!response.ok) return false;
+  if (response.redirected) return false;
+  if (response.type !== 'basic') return false;
+  if (isAuthOrRedirectUrl(response.url)) return false;
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const dest = request ? request.destination : '';
+
+  // Empêche de mettre en cache une page HTML de connexion à la place d'un JS/CSS/manifest/image
+  if (
+    dest &&
+    dest !== 'document' &&
+    contentType.includes('text/html')
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_VERSION)
       .then((cache) =>
         Promise.allSettled(
-          APP_SHELL_URLS.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined)
-          )
+          APP_SHELL_URLS.map(async (url) => {
+            try {
+              const req = new Request(url, { cache: 'reload' });
+              const res = await fetch(req);
+              if (isCacheableSameOriginResponse(res, req)) {
+                await cache.put(url, res);
+              }
+            } catch {
+              // Ignore les échecs individuels hors ligne lors de l'installation
+            }
+          })
         )
       )
       .then(() => self.skipWaiting())
@@ -49,17 +95,32 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (!url.protocol.startsWith('http')) return;
 
-  // Ignore Vite HMR or websocket requests
-  if (url.pathname.startsWith('/@') || url.pathname.includes('__vite')) return;
+  // Ignore Vite HMR, websockets et endpoints internes Vercel
+  if (
+    url.pathname.startsWith('/@') ||
+    url.pathname.includes('__vite') ||
+    isAuthOrRedirectUrl(request.url)
+  ) {
+    return;
+  }
 
-  // Navigation requests: network-first so installed PWAs always load latest JS bundles when online, fallback to cached index.html offline
+  // Navigation requests: network-first, mais ne met JAMAIS en cache une redirection/page de connexion (ex. Vercel SSO)
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
+        .then(async (response) => {
+          if (isCacheableSameOriginResponse(response, request)) {
             const copy = response.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put('/index.html', copy));
+            const cache = await caches.open(CACHE_VERSION);
+            await cache.put('/index.html', copy);
+            return response;
+          }
+
+          // Si Vercel redirige vers un écran de connexion ou renvoie 401/403,
+          // privilégie la copie locale valide de l'application si elle existe.
+          const cached = await caches.match('/index.html');
+          if (cached && (response.redirected || response.status === 401 || response.status === 403 || isAuthOrRedirectUrl(response.url))) {
+            return cached;
           }
           return response;
         })
@@ -68,7 +129,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets & fonts: strict cache-first with background refresh
+  // Same-origin static assets & fonts: cache-first avec garde anti-page-de-connexion
   const isSameOrigin = url.origin === self.location.origin;
   const isFont =
     url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
@@ -81,7 +142,12 @@ self.addEventListener('fetch', (event) => {
         }
         return fetch(request)
           .then((response) => {
-            if (response && (response.ok || response.type === 'opaque')) {
+            if (isSameOrigin) {
+              if (isCacheableSameOriginResponse(response, request)) {
+                const copy = response.clone();
+                caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+              }
+            } else if (response && (response.ok || response.type === 'opaque')) {
               const copy = response.clone();
               caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
             }
