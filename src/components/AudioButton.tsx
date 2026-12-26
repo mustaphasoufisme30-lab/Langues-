@@ -68,13 +68,20 @@ export function AudioButton({
     setTtsError(null);
     clearSafetyTimer();
 
-    // Sécurité visuelle uniquement si le navigateur n'émet jamais onend
+    // Si le moteur OS n'émet pas onstart (ex. WebAPK muet), réinitialise proprement le bouton
     safetyTimerRef.current = window.setTimeout(() => {
       setIsPlaying(false);
       safetyTimerRef.current = null;
-    }, 9000);
+    }, 4500);
 
     const id = speakText(text, lang, rate, {
+      onStart: () => {
+        clearSafetyTimer();
+        safetyTimerRef.current = window.setTimeout(() => {
+          setIsPlaying(false);
+          safetyTimerRef.current = null;
+        }, 12000);
+      },
       onEnd: () => {
         if (playbackIdRef.current === id) {
           playbackIdRef.current = null;

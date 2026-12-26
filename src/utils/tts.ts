@@ -4,11 +4,16 @@ import {
   isSilentCancelError,
   resolveTTSLang,
   selectBestVoice,
+  shouldAssignVoice,
   shouldRetryWithoutVoice,
   TTS_LANG_MAP,
+  type TTSMode,
 } from './ttsCore';
 
 export { TTS_LANG_MAP, resolveTTSLang };
+export type { TTSMode };
+
+const TTS_MODE_STORAGE_KEY = 'fl-tts-mode';
 
 export const TTS_TEST_PHRASES: Record<
   LanguageCode,
@@ -23,12 +28,15 @@ export const TTS_TEST_PHRASES: Record<
 export interface TTSDiagnosticInfo {
   standalone: boolean;
   supported: boolean;
+  mode: TTSMode;
+  strategy: 'lang-only' | 'assigned-voice';
   voicesCount: number;
   lang: string;
   voiceUsed: string | null;
   status: 'idle' | 'queued' | 'started' | 'ended' | 'retrying' | 'error';
   errorCode: string | null;
   retriedWithoutVoice: boolean;
+  events: string[];
 }
 
 export interface SpeakCallbacks {
@@ -38,68 +46,39 @@ export interface SpeakCallbacks {
   onDiagnostic?: (info: TTSDiagnosticInfo) => void;
 }
 
-// Garde une référence forte pour empêcher le garbage-collector Chromium de couper la voix
+// Référence forte (module + window) pour empêcher le GC Chromium de couper la voix
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let activePlaybackId = 0;
-let pendingSpeakTimer: number | null = null;
-let startFallbackTimer: number | null = null;
-let audioCtx: AudioContext | null = null;
-let audioUnlocked = false;
 let voicesListenersBound = false;
 
-// Petit WAV silencieux (PCM 8 kHz mono, 1 sample) pour réveiller le focus audio des PWA iOS/Android
-const SILENT_WAV_DATA_URI =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-
-function clearInternalTimers(): void {
-  if (typeof window === 'undefined') return;
-  if (pendingSpeakTimer !== null) {
-    window.clearTimeout(pendingSpeakTimer);
-    pendingSpeakTimer = null;
-  }
-  if (startFallbackTimer !== null) {
-    window.clearTimeout(startFallbackTimer);
-    startFallbackTimer = null;
+function pinUtterance(u: SpeechSynthesisUtterance | null): void {
+  activeUtterance = u;
+  if (typeof window !== 'undefined') {
+    (
+      window as unknown as { __flActiveUtterance?: SpeechSynthesisUtterance | null }
+    ).__flActiveUtterance = u;
   }
 }
 
-/**
- * Réveille la session audio matérielle sur le premier geste utilisateur (indispensable en PWA iOS/Android).
- */
-export function unlockAudioSession(): void {
-  if (typeof window === 'undefined') return;
+export function getTTSMode(): TTSMode {
+  if (typeof window === 'undefined') return 'auto';
   try {
-    const AudioCtxCtor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (AudioCtxCtor) {
-      if (!audioCtx) {
-        audioCtx = new AudioCtxCtor();
-      }
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => undefined);
-      }
-      if (!audioUnlocked && audioCtx.state === 'running') {
-        const buffer = audioCtx.createBuffer(1, 1, 22050);
-        const source = audioCtx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(audioCtx.destination);
-        source.start(0);
-      }
-    }
-    if (!audioUnlocked) {
-      const a = new Audio(SILENT_WAV_DATA_URI);
-      a.volume = 0.01;
-      a.play()
-        .then(() => {
-          a.pause();
-        })
-        .catch(() => undefined);
-      audioUnlocked = true;
+    const saved = window.localStorage.getItem(TTS_MODE_STORAGE_KEY);
+    if (saved === 'auto' || saved === 'system-lang' || saved === 'local-voice') {
+      return saved;
     }
   } catch {
-    // Ignore si le navigateur bloque Web Audio / HTML5 Audio
+    // Ignore storage errors
+  }
+  return 'auto';
+}
+
+export function setTTSMode(mode: TTSMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TTS_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -125,7 +104,7 @@ function safeGetVoices(): SpeechSynthesisVoice[] {
 
 /**
  * Précharge les voix disponibles sans jamais bloquer ni mémoriser d'état "voix absente".
- * Relance aussi getVoices()/resume() quand la PWA revient au premier plan.
+ * Ne joue aucun son HTML5/Web Audio concurrent afin de préserver l'AudioFocus TTS Android.
  */
 export function preloadVoices(): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -154,6 +133,62 @@ export function preloadVoices(): void {
   }
 }
 
+/**
+ * Réinitialise manuellement la file TTS Android/iOS (utile si la PWA revient de veille).
+ */
+export function resetTTSEngine(): { supported: boolean; voicesCount: number } {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { supported: false, voicesCount: 0 };
+  }
+  activePlaybackId += 1;
+  pinUtterance(null);
+  try {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.resume();
+  } catch {
+    // Ignore
+  }
+  const voices = safeGetVoices();
+  return { supported: true, voicesCount: voices.length };
+}
+
+/**
+ * Teste uniquement la sortie audio matérielle (Web Audio API) sans passer par TTS.
+ * Permet de vérifier instantanément si le canal média de la PWA est actif ou muet.
+ */
+export function playHardwareBeepTest(): 'ok' | 'unsupported' | 'error' {
+  if (typeof window === 'undefined') return 'unsupported';
+  try {
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtxCtor) return 'unsupported';
+
+    const ctx = new AudioCtxCtor();
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(523.25, ctx.currentTime); // Do5 doux
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.24);
+    osc.onended = () => {
+      ctx.close().catch(() => undefined);
+    };
+    return 'ok';
+  } catch {
+    return 'error';
+  }
+}
+
 export function isStandalonePWA(): boolean {
   if (typeof window === 'undefined') return false;
   return detectStandalonePWA({
@@ -163,12 +198,11 @@ export function isStandalonePWA(): boolean {
 }
 
 /**
- * Lance systématiquement speechSynthesis.speak() au clic, même si getVoices() est vide.
- * - Évite le bug Chromium/Android WebAPK lié à cancel() synchrone avant speak().
- * - Garde une référence forte sur l'utterance pour éviter le garbage collection.
- * - Réveille la session audio (Web Audio + WAV silencieux) et appelle resume() si en pause.
- * - Retente automatiquement une fois sans u.voice (u.lang forcé seul) si la voix choisie échoue ou reste muette.
- * Retourne un identifiant de lecture pour n'annuler que cette lecture au démontage du composant.
+ * Lance speechSynthesis.speak() DE MANIÈRE 100 % SYNCHRONE dans le geste utilisateur.
+ * - Zéro <audio>/AudioContext concurrent qui volerait l'AudioFocus TTS sur Android WebAPK.
+ * - Zéro setTimeout avant speak() afin de conserver l'activation utilisateur en mode PWA standalone.
+ * - En mode "auto" + PWA standalone, route via u.lang seul (contourne les voix obsolètes/muettes).
+ * - Garde une référence forte sur l'utterance et gère cancel()/resume() prudemment.
  */
 export function speakText(
   text: string,
@@ -177,30 +211,34 @@ export function speakText(
   callbacks?: SpeakCallbacks
 ): number {
   const playbackId = ++activePlaybackId;
-  clearInternalTimers();
-
   const lang = resolveTTSLang(langInput);
   const standalone = isStandalonePWA();
+  const mode = getTTSMode();
+  const events: string[] = [];
 
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    events.push('unsupported');
     callbacks?.onDiagnostic?.({
       standalone,
       supported: false,
+      mode,
+      strategy: 'lang-only',
       voicesCount: 0,
       lang,
       voiceUsed: null,
       status: 'error',
       errorCode: 'unsupported',
       retriedWithoutVoice: false,
+      events: [...events],
     });
     callbacks?.onError?.('unsupported');
     callbacks?.onEnd?.();
     return playbackId;
   }
 
-  unlockAudioSession();
-
   const synth = window.speechSynthesis;
+  const useVoiceObject = shouldAssignVoice(mode, standalone);
+
   const emitDiag = (
     status: TTSDiagnosticInfo['status'],
     voicesCount: number,
@@ -211,12 +249,15 @@ export function speakText(
     callbacks?.onDiagnostic?.({
       standalone,
       supported: true,
+      mode,
+      strategy: voiceUsed ? 'assigned-voice' : 'lang-only',
       voicesCount,
       lang,
       voiceUsed,
       status,
       errorCode,
       retriedWithoutVoice,
+      events: [...events],
     });
   };
 
@@ -235,27 +276,17 @@ export function speakText(
       try {
         u.voice = chosenVoice;
       } catch {
-        // Sur certains WebViews/PWA Android, un objet voice périmé peut lever une TypeError :
-        // on continue immédiatement avec u.lang forcé seul.
+        // Sur certains WebViews/PWA Android, un objet voice périmé lève une TypeError
         chosenVoice = null;
       }
     }
 
-    activeUtterance = u;
-    let started = false;
+    pinUtterance(u);
     let finished = false;
-
-    const clearStartTimer = () => {
-      if (startFallbackTimer !== null) {
-        window.clearTimeout(startFallbackTimer);
-        startFallbackTimer = null;
-      }
-    };
 
     u.onstart = () => {
       if (playbackId !== activePlaybackId || finished) return;
-      started = true;
-      clearStartTimer();
+      events.push('started');
       emitDiag(
         'started',
         voices.length,
@@ -269,8 +300,8 @@ export function speakText(
     u.onend = () => {
       if (playbackId !== activePlaybackId || finished) return;
       finished = true;
-      clearStartTimer();
-      activeUtterance = null;
+      events.push('ended');
+      pinUtterance(null);
       emitDiag(
         'ended',
         voices.length,
@@ -283,28 +314,26 @@ export function speakText(
 
     u.onerror = (e) => {
       if (playbackId !== activePlaybackId || finished) return;
-      clearStartTimer();
       const errCode = e?.error || 'audio-error';
       console.log('TTS ERROR', errCode);
+      events.push(`error:${errCode}`);
 
       if (shouldRetryWithoutVoice(errCode, Boolean(chosenVoice), isRetry)) {
         finished = true;
+        events.push('retry-lang-only');
         emitDiag('retrying', voices.length, null, errCode, true);
-        pendingSpeakTimer = window.setTimeout(() => {
-          pendingSpeakTimer = null;
-          try {
-            if (synth.speaking || synth.pending) synth.cancel();
-          } catch {
-            // Ignore
-          }
-          safeResumeSynthesis();
-          dispatchUtterance(true, true);
-        }, 60);
+        try {
+          if (synth.speaking || synth.pending) synth.cancel();
+        } catch {
+          // Ignore
+        }
+        safeResumeSynthesis();
+        dispatchUtterance(true, true);
         return;
       }
 
       finished = true;
-      activeUtterance = null;
+      pinUtterance(null);
       if (!isSilentCancelError(errCode)) {
         emitDiag(
           'error',
@@ -326,6 +355,7 @@ export function speakText(
       callbacks?.onEnd?.();
     };
 
+    events.push(isRetry ? 'queued-retry' : 'queued');
     emitDiag(
       isRetry ? 'retrying' : 'queued',
       voices.length,
@@ -339,51 +369,29 @@ export function speakText(
     try {
       synth.speak(u);
     } catch (err) {
-      clearStartTimer();
       console.log('TTS ERROR', err);
+      events.push('exception');
       if (Boolean(chosenVoice) && !isRetry) {
+        events.push('retry-lang-only');
         dispatchUtterance(true, true);
         return;
       }
-      activeUtterance = null;
+      pinUtterance(null);
       emitDiag('error', voices.length, null, 'exception', isRetry);
       callbacks?.onError?.('exception');
       callbacks?.onEnd?.();
-      return;
-    }
-
-    // Sur certaines PWA Android, une voix assignée reste muette sans déclencher onstart ni onerror :
-    // on retente automatiquement sans u.voice au bout de 1,5 s.
-    if (chosenVoice && !isRetry) {
-      startFallbackTimer = window.setTimeout(() => {
-        startFallbackTimer = null;
-        if (playbackId !== activePlaybackId || started || finished) return;
-        finished = true;
-        try {
-          synth.cancel();
-        } catch {
-          // Ignore
-        }
-        emitDiag('retrying', voices.length, null, 'timeout', true);
-        safeResumeSynthesis();
-        dispatchUtterance(true, true);
-      }, 1500);
     }
   };
 
   try {
-    const isBusy = Boolean(synth.speaking || synth.pending);
-    if (isBusy) {
-      // Évite le bug Chromium/Android WebAPK où cancel() + speak() synchrones avalent la phrase suivante
+    // N'appelle cancel() que si une lecture est réellement en cours/en attente
+    // afin d'éviter la perte silencieuse d'utterance sur Chromium Android au repos.
+    if (synth.speaking || synth.pending) {
+      events.push('cancel-previous');
       synth.cancel();
-      pendingSpeakTimer = window.setTimeout(() => {
-        pendingSpeakTimer = null;
-        dispatchUtterance(false, false);
-      }, 60);
-    } else {
-      // Chemin synchrone au clic pour préserver l'activation utilisateur (iOS Safari PWA & Android)
-      dispatchUtterance(false, false);
     }
+    // Appel strictement synchrone dans le geste utilisateur (critique en PWA standalone)
+    dispatchUtterance(!useVoiceObject, false);
   } catch (err) {
     console.log('TTS ERROR', err);
     dispatchUtterance(true, true);
@@ -400,8 +408,7 @@ export function stopTTS(playbackId?: number): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   if (playbackId !== undefined && playbackId !== activePlaybackId) return;
   activePlaybackId += 1;
-  clearInternalTimers();
-  activeUtterance = null;
+  pinUtterance(null);
   try {
     window.speechSynthesis.cancel();
   } catch {

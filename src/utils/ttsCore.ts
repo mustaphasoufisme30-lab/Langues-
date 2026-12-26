@@ -7,6 +7,8 @@ export const TTS_LANG_MAP: Record<LanguageCode, string> = {
   de: 'de-DE',
 };
 
+export type TTSMode = 'auto' | 'system-lang' | 'local-voice';
+
 export interface VoiceLike {
   name: string;
   lang: string;
@@ -26,6 +28,19 @@ export function resolveTTSLang(lang: LanguageCode | string): string {
  */
 export function normalizeLangTag(tag: string): string {
   return (tag || '').trim().replace(/_/g, '-').toLowerCase();
+}
+
+/**
+ * Détermine s'il faut assigner explicitement utterance.voice ou laisser l'OS
+ * router via utterance.lang seul.
+ * - En mode PWA standalone (WebAPK Android / iOS), ne pas assigner u.voice par défaut
+ *   évite les blocages silencieux liés aux objets voix obsolètes ou incompatibles.
+ */
+export function shouldAssignVoice(mode: TTSMode, isStandalone: boolean): boolean {
+  if (mode === 'system-lang') return false;
+  if (mode === 'local-voice') return true;
+  // mode === 'auto'
+  return !isStandalone;
 }
 
 /**
@@ -80,7 +95,11 @@ export function shouldRetryWithoutVoice(
   alreadyRetried: boolean
 ): boolean {
   if (!hadAssignedVoice || alreadyRetried) return false;
-  if (errorCode === 'canceled' || errorCode === 'interrupted' || errorCode === 'not-allowed') {
+  if (
+    errorCode === 'canceled' ||
+    errorCode === 'interrupted' ||
+    errorCode === 'not-allowed'
+  ) {
     return false;
   }
   return RETRYABLE_TTS_ERRORS.has(errorCode);

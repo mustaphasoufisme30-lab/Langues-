@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'verba-shell-v3';
-const PACK_CACHE = 'verba-packs-v3';
+const CACHE_VERSION = 'verba-shell-v4';
+const PACK_CACHE = 'verba-packs-v4';
 
 const APP_SHELL_URLS = [
   '/',

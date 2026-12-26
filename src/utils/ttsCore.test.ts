@@ -6,6 +6,7 @@ import {
   normalizeLangTag,
   resolveTTSLang,
   selectBestVoice,
+  shouldAssignVoice,
   shouldRetryWithoutVoice,
 } from './ttsCore';
 
@@ -21,6 +22,15 @@ test('normalizeLangTag handles Android underscore format and casing', () => {
   assert.equal(normalizeLangTag('fr_FR'), 'fr-fr');
   assert.equal(normalizeLangTag(' EN_us '), 'en-us');
   assert.equal(normalizeLangTag('de-DE'), 'de-de');
+});
+
+test('shouldAssignVoice skips explicit u.voice in standalone PWA auto mode', () => {
+  assert.equal(shouldAssignVoice('auto', true), false);
+  assert.equal(shouldAssignVoice('auto', false), true);
+  assert.equal(shouldAssignVoice('system-lang', true), false);
+  assert.equal(shouldAssignVoice('system-lang', false), false);
+  assert.equal(shouldAssignVoice('local-voice', true), true);
+  assert.equal(shouldAssignVoice('local-voice', false), true);
 });
 
 test('selectBestVoice prefers local exact, local base, remote exact, remote base', () => {

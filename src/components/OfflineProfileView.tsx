@@ -24,7 +24,16 @@ import type {
 } from '../types';
 import { checkAndApplySWUpdate } from '../utils/registerSW';
 import { getInstalledVoicesReport } from '../utils/speech';
-import { speakText, TTS_TEST_PHRASES, type TTSDiagnosticInfo } from '../utils/tts';
+import {
+  getTTSMode,
+  playHardwareBeepTest,
+  resetTTSEngine,
+  setTTSMode,
+  speakText,
+  TTS_TEST_PHRASES,
+  type TTSDiagnosticInfo,
+  type TTSMode,
+} from '../utils/tts';
 import { LanguageEmblem } from './LanguageEmblem';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -68,6 +77,7 @@ export function OfflineProfileView({
   const [voiceDiag, setVoiceDiag] = useState<TTSDiagnosticInfo | null>(null);
   const [swUpdateStatus, setSwUpdateStatus] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [ttsMode, setTtsModeState] = useState<TTSMode>(() => getTTSMode());
 
   useEffect(() => {
     setNameDraft(profile.displayName);
@@ -286,7 +296,7 @@ export function OfflineProfileView({
               Test audio direct (FR / EN / ES / DE)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Appelle directement <span className="font-mono">speechSynthesis.speak()</span> avec réveil audio PWA et reprise auto sans voix forcée si échec.
+              Appel synchrone <span className="font-mono">speechSynthesis.speak()</span> sans audio concurrent (compatible PWA standalone).
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -323,6 +333,71 @@ export function OfflineProfileView({
             {swUpdateStatus}
           </p>
         )}
+
+        {/* TTS Strategy Selector */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
+            {(
+              [
+                { id: 'auto', label: 'Auto (PWA)' },
+                { id: 'system-lang', label: 'Langue seule' },
+                { id: 'local-voice', label: 'Voix locale' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setTTSMode(opt.id);
+                  setTtsModeState(opt.id);
+                  setVoiceTestError(null);
+                  setVoiceTestStatus(`Stratégie audio : ${opt.label}`);
+                }}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  ttsMode === opt.id
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const res = playHardwareBeepTest();
+                setVoiceTestError(null);
+                setVoiceTestStatus(
+                  res === 'ok'
+                    ? 'Bip matériel envoyé (si inaudible, vérifiez le volume média du téléphone).'
+                    : `Bip matériel impossible (${res}).`
+                );
+              }}
+              className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              Test bip
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const res = resetTTSEngine();
+                setVoicesReport(getInstalledVoicesReport());
+                setVoiceTestError(null);
+                setVoiceTestStatus(
+                  res.supported
+                    ? `Moteur TTS réinitialisé (${res.voicesCount} voix détectée(s)).`
+                    : 'speechSynthesis non pris en charge.'
+                );
+              }}
+              className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              Réinitialiser TTS
+            </button>
+          </div>
+        </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {(['fr', 'en', 'es', 'de'] as LanguageCode[]).map((code) => {
@@ -363,11 +438,19 @@ export function OfflineProfileView({
           </p>
         )}
         {voiceDiag && (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono leading-relaxed">
-            Mode : {voiceDiag.standalone ? 'PWA standalone' : 'Navigateur'} · Langue : {voiceDiag.lang} · Voix système détectées : {voiceDiag.voicesCount} · Voix utilisée : {voiceDiag.voiceUsed ?? 'par défaut OS'} · État : {voiceDiag.status}
-            {voiceDiag.retriedWithoutVoice ? ' (relance sans voix forcée)' : ''}
-            {voiceDiag.errorCode ? ` · Détail : ${voiceDiag.errorCode}` : ''}
-          </p>
+          <div className="space-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono leading-relaxed">
+            <p>
+              Mode : {voiceDiag.standalone ? 'PWA standalone' : 'Navigateur'} · Stratégie :{' '}
+              {voiceDiag.strategy === 'lang-only' ? 'u.lang seul' : 'voix assignée'} · Langue :{' '}
+              {voiceDiag.lang} · Voix détectées : {voiceDiag.voicesCount} · Voix utilisée :{' '}
+              {voiceDiag.voiceUsed ?? 'par défaut OS'}
+            </p>
+            <p>
+              Événements : {voiceDiag.events.join(' → ') || voiceDiag.status}
+              {voiceDiag.retriedWithoutVoice ? ' (relance sans voix forcée)' : ''}
+              {voiceDiag.errorCode ? ` · Détail : ${voiceDiag.errorCode}` : ''}
+            </p>
+          </div>
         )}
       </section>
 
@@ -457,6 +540,9 @@ export function OfflineProfileView({
                       const preset = TTS_TEST_PHRASES[lang.code];
                       setVoiceTestError(null);
                       speakText(preset.text, preset.lang, profile.speechRate, {
+                        onDiagnostic: (info) => {
+                          setVoiceDiag(info);
+                        },
                         onError: (err) => {
                           setVoiceTestError(`Erreur audio (${preset.lang}) : ${err}`);
                         },
