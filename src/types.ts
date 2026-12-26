@@ -13,37 +13,45 @@ export interface VocabItem {
   id: string;
   term: string;
   translation: string;
+  translationAr?: string;
   phonetic: string;
   partOfSpeech: string;
   example: string;
   exampleTranslation: string;
+  exampleTranslationAr?: string;
 }
 
 export interface DialogueLine {
   speaker: string;
   text: string;
   translation: string;
+  translationAr?: string;
   phonetic?: string;
 }
 
 export interface GrammarPoint {
   title: string;
+  titleAr?: string;
   summary: string;
+  summaryAr?: string;
   pattern: string;
-  examples: { target: string; translation: string }[];
+  examples: { target: string; translation: string; translationAr?: string }[];
 }
 
 export interface ExerciseBase {
   id: string;
   type: ExerciseType;
   prompt: string;
+  promptAr?: string;
   explanation: string;
+  explanationAr?: string;
   audioText?: string;
 }
 
 export interface McqExercise extends ExerciseBase {
   type: 'mcq';
   options: string[];
+  optionsAr?: string[];
   correctIndex: number;
 }
 
@@ -52,6 +60,7 @@ export interface WordOrderExercise extends ExerciseBase {
   tokens: string[];
   correctOrder: string[];
   translationHint: string;
+  translationHintAr?: string;
 }
 
 export interface DictationExercise extends ExerciseBase {
@@ -60,12 +69,14 @@ export interface DictationExercise extends ExerciseBase {
   phoneticHint: string;
   expectedAnswer: string;
   translationHint: string;
+  translationHintAr?: string;
   specialChars: string[];
 }
 
 export interface MatchingPair {
   left: string;
   right: string;
+  rightAr?: string;
 }
 
 export interface MatchingExercise extends ExerciseBase {
@@ -76,6 +87,7 @@ export interface MatchingExercise extends ExerciseBase {
 export interface TrueFalseExercise extends ExerciseBase {
   type: 'true_false';
   statement: string;
+  statementAr?: string;
   isTrue: boolean;
 }
 
@@ -94,12 +106,15 @@ export interface Chapter {
   phase: CEFRPhase;
   band: 'Fondations' | 'Quotidien & Structures' | 'Maîtrise & Nuances';
   title: string;
+  titleAr?: string;
   subtitle: string;
+  subtitleAr?: string;
   estimatedMinutes: number;
   grammar: GrammarPoint;
   alphabetNote?: {
     symbols: string[];
     tip: string;
+    tipAr?: string;
   };
   vocab: VocabItem[];
   dialogue: DialogueLine[];
@@ -148,9 +163,11 @@ export interface SRSCard {
   letter: string;
   term: string;
   translation: string;
+  translationAr?: string;
   phonetic: string;
   example: string;
   exampleTranslation: string;
+  exampleTranslationAr?: string;
   easeFactor: number; // >= 1.3, default 2.5
   interval: number; // days
   repetitions: number;

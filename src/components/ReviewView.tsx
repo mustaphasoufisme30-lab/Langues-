@@ -107,6 +107,7 @@ export function ReviewView({
       (c) =>
         c.term.toLowerCase().includes(q) ||
         c.translation.toLowerCase().includes(q) ||
+        (c.translationAr?.toLowerCase().includes(q) ?? false) ||
         c.phonetic.toLowerCase().includes(q)
     );
   }, [scopedCards, searchQuery]);
@@ -242,7 +243,7 @@ export function ReviewView({
               {/* 3D Flashcard */}
               <div className="perspective-1000">
                 <div
-                  className={`relative min-h-[290px] w-full transition-transform duration-300 transform-style-3d ${
+                  className={`relative min-h-[350px] w-full transition-transform duration-300 transform-style-3d ${
                     flipped ? 'rotate-y-180' : ''
                   }`}
                 >
@@ -305,17 +306,35 @@ export function ReviewView({
                       </button>
                     </div>
 
-                    <div className="space-y-3 py-4 text-center">
+                    <div className="space-y-2.5 py-3 text-center">
                       <p className="text-2xl sm:text-3xl font-display font-bold text-slate-900 dark:text-white">
                         {currentCard.translation}
                       </p>
-                      <div className="pt-2 space-y-1">
+                      {currentCard.translationAr && (
+                        <p
+                          dir="rtl"
+                          lang="ar"
+                          className="font-arabic text-lg sm:text-xl font-semibold text-indigo-700 dark:text-indigo-300 leading-snug"
+                        >
+                          {currentCard.translationAr}
+                        </p>
+                      )}
+                      <div className="pt-1.5 space-y-1">
                         <p className="text-sm text-slate-700 dark:text-slate-200 italic">
                           « {currentCard.example} »
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           {currentCard.exampleTranslation}
                         </p>
+                        {currentCard.exampleTranslationAr && (
+                          <p
+                            dir="rtl"
+                            lang="ar"
+                            className="font-arabic text-xs text-indigo-700/90 dark:text-indigo-300/90 leading-relaxed"
+                          >
+                            {currentCard.exampleTranslationAr}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -394,6 +413,15 @@ export function ReviewView({
                     <p className="text-sm text-slate-600 dark:text-slate-300">
                       {card.translation}
                     </p>
+                    {card.translationAr && (
+                      <p
+                        dir="rtl"
+                        lang="ar"
+                        className="mt-0.5 font-arabic text-sm font-medium text-indigo-700 dark:text-indigo-300 ar-aligned leading-relaxed"
+                      >
+                        {card.translationAr}
+                      </p>
+                    )}
                     <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500 font-mono tabular-nums">
                       {LANGUAGE_META[card.lang].shortLabel} · Ch. {card.letter} · Prochaine revue :{' '}
                       {isCardDue(card) ? 'Maintenant' : formatIntervalLabel(card.interval)}

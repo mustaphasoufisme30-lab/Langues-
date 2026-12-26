@@ -36,6 +36,7 @@ interface FeedbackState {
   isCorrect: boolean;
   message: string;
   explanation: string;
+  explanationAr?: string;
 }
 
 const TYPE_LABELS: Record<Exercise['type'], string> = {
@@ -145,6 +146,7 @@ export function LessonPlayer({
       message:
         customMessage ?? (isCorrect ? 'Exact ! Bien joué.' : 'Pas tout à fait.'),
       explanation,
+      explanationAr: current.explanationAr,
     });
   };
 
@@ -360,6 +362,15 @@ export function LessonPlayer({
               <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-snug">
                 {current.prompt}
               </h1>
+              {current.promptAr && (
+                <p
+                  dir="rtl"
+                  lang="ar"
+                  className="mt-1 font-arabic text-base sm:text-lg font-semibold text-indigo-700 dark:text-indigo-300 leading-snug ar-aligned"
+                >
+                  {current.promptAr}
+                </p>
+              )}
             </div>
 
             {/* Optional Local Audio Controls */}
@@ -423,8 +434,19 @@ export function LessonPlayer({
                       onClick={() => setSelectedOption(idx)}
                       className={`w-full min-h-[54px] text-start px-5 py-3.5 rounded-2xl border text-sm sm:text-base font-medium transition-colors cursor-pointer flex items-center justify-between gap-3 ${cls}`}
                     >
-                      <span>{opt}</span>
-                      <span className="text-xs font-mono text-slate-400">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <span className="block">{opt}</span>
+                        {current.optionsAr?.[idx] && (
+                          <span
+                            dir="rtl"
+                            lang="ar"
+                            className="block font-arabic text-xs sm:text-sm opacity-90 ar-aligned leading-relaxed"
+                          >
+                            {current.optionsAr[idx]}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-mono text-slate-400 shrink-0">
                         {idx + 1}
                       </span>
                     </button>
@@ -436,9 +458,20 @@ export function LessonPlayer({
             {/* 2. Word Order */}
             {current.type === 'word_order' && (
               <div className="space-y-5">
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  Indice : {current.translationHint}
-                </p>
+                <div className="space-y-0.5">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Indice : {current.translationHint}
+                  </p>
+                  {current.translationHintAr && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="font-arabic text-sm text-indigo-700 dark:text-indigo-300 ar-aligned"
+                    >
+                      تلميح: {current.translationHintAr}
+                    </p>
+                  )}
+                </div>
 
                 {/* Built Sentence Area */}
                 <div className="min-h-[76px] rounded-2xl bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 p-4 flex flex-wrap gap-2 items-center">
@@ -505,9 +538,20 @@ export function LessonPlayer({
             {/* 3. Dictation */}
             {current.type === 'dictation' && (
               <div className="space-y-4">
-                <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-4 text-sm text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
-                  <span>Sens : {current.translationHint}</span>
-                  <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                <div className="rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-4 text-sm text-slate-600 dark:text-slate-300 flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <span className="block">Sens : {current.translationHint}</span>
+                    {current.translationHintAr && (
+                      <span
+                        dir="rtl"
+                        lang="ar"
+                        className="block font-arabic text-sm font-medium text-indigo-700 dark:text-indigo-300 ar-aligned"
+                      >
+                        المعنى: {current.translationHintAr}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono text-xs text-slate-500 dark:text-slate-400 shrink-0">
                     {current.phoneticHint}
                   </span>
                 </div>
@@ -586,9 +630,10 @@ export function LessonPlayer({
                   </div>
                   <div className="space-y-2.5">
                     {matchingRightItems.map((rightText) => {
-                      const owner = current.pairs.find(
+                      const pairObj = current.pairs.find(
                         (p) => p.right === rightText
-                      )?.left;
+                      );
+                      const owner = pairObj?.left;
                       const matched = owner
                         ? matchedKeys.includes(owner)
                         : false;
@@ -606,7 +651,16 @@ export function LessonPlayer({
                                 : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          {rightText}
+                          <span className="block">{rightText}</span>
+                          {pairObj?.rightAr && (
+                            <span
+                              dir="rtl"
+                              lang="ar"
+                              className="mt-0.5 block font-arabic text-xs opacity-90 ar-aligned leading-relaxed"
+                            >
+                              {pairObj.rightAr}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -618,16 +672,25 @@ export function LessonPlayer({
             {/* 5. True / False */}
             {current.type === 'true_false' && (
               <div className="space-y-5">
-                <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-6">
+                <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-6 space-y-2.5">
                   <p className="text-base sm:text-lg font-medium text-slate-900 dark:text-white leading-relaxed">
                     {current.statement}
                   </p>
+                  {current.statementAr && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="font-arabic text-base font-medium text-indigo-700 dark:text-indigo-300 leading-relaxed ar-aligned border-t border-slate-100 dark:border-slate-700/70 pt-2.5"
+                    >
+                      {current.statementAr}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { value: true, label: 'Vrai' },
-                    { value: false, label: 'Faux' },
+                    { value: true, label: 'Vrai', labelAr: 'صحيح' },
+                    { value: false, label: 'Faux', labelAr: 'خطأ' },
                   ].map((choice) => {
                     const selected = tfChoice === choice.value;
                     return (
@@ -636,13 +699,16 @@ export function LessonPlayer({
                         type="button"
                         disabled={Boolean(feedback)}
                         onClick={() => setTfChoice(choice.value)}
-                        className={`min-h-[56px] rounded-2xl border text-base font-semibold transition-colors cursor-pointer ${
+                        className={`min-h-[56px] rounded-2xl border text-base font-semibold transition-colors cursor-pointer flex flex-col items-center justify-center py-2 ${
                           selected
                             ? 'bg-indigo-600 border-indigo-600 text-white'
                             : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-indigo-400'
                         }`}
                       >
-                        {choice.label}
+                        <span>{choice.label}</span>
+                        <span dir="rtl" lang="ar" className="font-arabic text-xs font-medium opacity-85">
+                          {choice.labelAr}
+                        </span>
                       </button>
                     );
                   })}
@@ -685,6 +751,15 @@ export function LessonPlayer({
                   <p className="mt-0.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                     {feedback.explanation}
                   </p>
+                  {feedback.explanationAr && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="mt-1 font-arabic text-xs sm:text-sm text-slate-800 dark:text-slate-100 leading-relaxed ar-aligned"
+                    >
+                      {feedback.explanationAr}
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (

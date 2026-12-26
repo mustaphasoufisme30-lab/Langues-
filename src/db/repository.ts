@@ -101,9 +101,13 @@ export async function initializeDatabase(): Promise<void> {
 
   const existingPacks = await db.packs.toArray();
   const upgradedEsDeKey = 'fdl-es-de-complete-v2';
+  const upgradedArabicKey = 'fdl-arabic-translations-v3';
   const alreadyUpgradedEsDe =
     typeof localStorage !== 'undefined' &&
     localStorage.getItem(upgradedEsDeKey) === '1';
+  const alreadyUpgradedArabic =
+    typeof localStorage !== 'undefined' &&
+    localStorage.getItem(upgradedArabicKey) === '1';
 
   if (existingPacks.length === 0) {
     const now = Date.now();
@@ -118,7 +122,7 @@ export async function initializeDatabase(): Promise<void> {
 
       await db.packs.put({
         lang: meta.code,
-        version: '2.0.0',
+        version: '3.0.0',
         installed: true,
         downloadedAt: now,
         sizeBytes: payloadBytes,
@@ -158,12 +162,18 @@ export async function initializeDatabase(): Promise<void> {
 
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(upgradedEsDeKey, '1');
+      localStorage.setItem(upgradedArabicKey, '1');
     }
-  } else if (!alreadyUpgradedEsDe) {
-    // One-time upgrade for existing browsers: complete and refresh ES & DE A→Z courses offline
+  } else if (!alreadyUpgradedEsDe || !alreadyUpgradedArabic) {
+    // Idempotent upgrade for existing browsers: refresh all 4 language packs with Arabic+French translations
+    // while preserving user progress, XP, streak, mistakes, and SM-2 card scheduling.
     const now = Date.now();
-    for (const lang of ['es', 'de'] as LanguageCode[]) {
-      const meta = LANGUAGE_META[lang];
+    const existingCardsMap = new Map(
+      (await db.srsCards.toArray()).map((c) => [c.id, c])
+    );
+
+    for (const meta of LANGUAGE_LIST) {
+      const lang = meta.code;
       const chapters = buildAllChaptersForLanguage(lang);
       const vocabCount = chapters.reduce((acc, c) => acc + c.vocab.length, 0);
       const payloadBytes = Math.max(
@@ -172,8 +182,29 @@ export async function initializeDatabase(): Promise<void> {
       );
 
       await db.chapters.bulkPut(chapters);
-      const existingCards = await db.srsCards.where('lang').equals(lang).count();
-      if (existingCards === 0) {
+
+      // Enrich existing SRS cards with Arabic fields without altering SM-2 intervals or dueDate
+      const cardsToUpdate: SRSCard[] = [];
+      for (const ch of chapters) {
+        for (const v of ch.vocab) {
+          const cardId = `${lang}:${ch.letter}:${v.id}`;
+          const existing = existingCardsMap.get(cardId);
+          if (existing && (v.translationAr || v.exampleTranslationAr)) {
+            cardsToUpdate.push({
+              ...existing,
+              translationAr: v.translationAr ?? existing.translationAr,
+              exampleTranslationAr:
+                v.exampleTranslationAr ?? existing.exampleTranslationAr,
+            });
+          }
+        }
+      }
+      if (cardsToUpdate.length > 0) {
+        await db.srsCards.bulkPut(cardsToUpdate);
+      }
+
+      const langCardCount = await db.srsCards.where('lang').equals(lang).count();
+      if (langCardCount === 0) {
         const starterCards = [
           ...buildSRSCardsForChapter(chapters[0], now - 600_000, -300_000),
           ...buildSRSCardsForChapter(chapters[1], now - 600_000, -100_000),
@@ -184,7 +215,7 @@ export async function initializeDatabase(): Promise<void> {
       await cachePackMetadata(lang, chapters);
       await db.packs.put({
         lang,
-        version: '2.0.0',
+        version: '3.0.0',
         installed: true,
         downloadedAt: now,
         sizeBytes: payloadBytes,
@@ -195,6 +226,7 @@ export async function initializeDatabase(): Promise<void> {
 
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(upgradedEsDeKey, '1');
+      localStorage.setItem(upgradedArabicKey, '1');
     }
   }
 }

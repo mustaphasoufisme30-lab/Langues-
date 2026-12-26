@@ -134,9 +134,27 @@ export function HomeView({
                 <h2 className="mt-4 text-2xl sm:text-3xl font-bold tracking-tight text-white">
                   {nextChapter.letter}. {nextChapter.title}
                 </h2>
+                {nextChapter.titleAr && (
+                  <p
+                    dir="rtl"
+                    lang="ar"
+                    className="mt-1 font-arabic ar-aligned text-lg sm:text-xl font-semibold text-indigo-200/95 leading-snug"
+                  >
+                    {nextChapter.titleAr}
+                  </p>
+                )}
                 <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
                   {nextChapter.subtitle}
                 </p>
+                {nextChapter.subtitleAr && (
+                  <p
+                    dir="rtl"
+                    lang="ar"
+                    className="mt-1 font-arabic ar-aligned text-sm text-slate-300/90 max-w-xl leading-relaxed"
+                  >
+                    {nextChapter.subtitleAr}
+                  </p>
+                )}
               </>
             ) : (
               <>

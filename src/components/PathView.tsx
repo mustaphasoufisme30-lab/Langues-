@@ -274,9 +274,27 @@ export function PathView({
                             <h3 className="mt-1 text-base font-semibold text-slate-900 dark:text-white leading-snug">
                               {ch.title}
                             </h3>
+                            {ch.titleAr && (
+                              <p
+                                dir="rtl"
+                                lang="ar"
+                                className="mt-0.5 font-arabic text-sm font-medium text-indigo-700 dark:text-indigo-300 leading-snug ar-aligned"
+                              >
+                                {ch.titleAr}
+                              </p>
+                            )}
                             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                               {ch.subtitle}
                             </p>
+                            {ch.subtitleAr && (
+                              <p
+                                dir="rtl"
+                                lang="ar"
+                                className="mt-0.5 font-arabic text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed ar-aligned"
+                              >
+                                {ch.subtitleAr}
+                              </p>
+                            )}
                           </div>
                         </button>
                       );
@@ -320,6 +338,15 @@ export function PathView({
                   >
                     {selectedChapter.title}
                   </h2>
+                  {selectedChapter.titleAr && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="mt-0.5 font-arabic text-sm sm:text-base font-semibold text-indigo-700 dark:text-indigo-300 leading-snug ar-aligned"
+                    >
+                      {selectedChapter.titleAr}
+                    </p>
+                  )}
                 </div>
               </div>
               <button
@@ -388,6 +415,15 @@ export function PathView({
                   <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                     {selectedChapter.alphabetNote.tip}
                   </p>
+                  {selectedChapter.alphabetNote.tipAr && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="font-arabic text-xs text-indigo-900/90 dark:text-indigo-100/90 leading-relaxed ar-aligned"
+                    >
+                      {selectedChapter.alphabetNote.tipAr}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -413,9 +449,27 @@ export function PathView({
                         <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300">
                           {item.translation}
                         </p>
+                        {item.translationAr && (
+                          <p
+                            dir="rtl"
+                            lang="ar"
+                            className="mt-0.5 font-arabic text-sm font-medium text-indigo-700 dark:text-indigo-300 ar-aligned leading-relaxed"
+                          >
+                            {item.translationAr}
+                          </p>
+                        )}
                         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 italic">
                           « {item.example} »
                         </p>
+                        {item.exampleTranslationAr && (
+                          <p
+                            dir="rtl"
+                            lang="ar"
+                            className="mt-0.5 font-arabic text-xs text-slate-500 dark:text-slate-400 ar-aligned leading-relaxed"
+                          >
+                            {item.exampleTranslationAr}
+                          </p>
+                        )}
                       </div>
                       <AudioButton
                         text={item.term}
@@ -435,9 +489,27 @@ export function PathView({
                     <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                       {selectedChapter.grammar.title}
                     </h3>
+                    {selectedChapter.grammar.titleAr && (
+                      <p
+                        dir="rtl"
+                        lang="ar"
+                        className="mt-0.5 font-arabic text-base font-semibold text-indigo-700 dark:text-indigo-300 ar-aligned"
+                      >
+                        {selectedChapter.grammar.titleAr}
+                      </p>
+                    )}
                     <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                       {selectedChapter.grammar.summary}
                     </p>
+                    {selectedChapter.grammar.summaryAr && (
+                      <p
+                        dir="rtl"
+                        lang="ar"
+                        className="mt-1 font-arabic text-sm text-slate-600 dark:text-slate-300 leading-relaxed ar-aligned"
+                      >
+                        {selectedChapter.grammar.summaryAr}
+                      </p>
+                    )}
                   </div>
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-4 font-mono text-sm text-slate-900 dark:text-indigo-200">
                     {selectedChapter.grammar.pattern}
@@ -448,13 +520,22 @@ export function PathView({
                         key={i}
                         className="flex items-start justify-between gap-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/60 p-3.5"
                       >
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-900 dark:text-white">
                             {ex.target}
                           </p>
                           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                             {ex.translation}
                           </p>
+                          {ex.translationAr && (
+                            <p
+                              dir="rtl"
+                              lang="ar"
+                              className="mt-0.5 font-arabic text-xs font-medium text-indigo-700 dark:text-indigo-300 ar-aligned"
+                            >
+                              {ex.translationAr}
+                            </p>
+                          )}
                         </div>
                         <AudioButton
                           text={ex.target}
@@ -497,6 +578,15 @@ export function PathView({
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                           {line.translation}
                         </p>
+                        {line.translationAr && (
+                          <p
+                            dir="rtl"
+                            lang="ar"
+                            className="mt-0.5 font-arabic text-xs font-medium text-indigo-700 dark:text-indigo-300 ar-aligned leading-relaxed"
+                          >
+                            {line.translationAr}
+                          </p>
+                        )}
                       </div>
                       <AudioButton
                         text={line.text}
