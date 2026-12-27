@@ -7,7 +7,11 @@ import {
 import { speakText, stopTTS, type SpeakCallbacks } from './tts';
 
 export function isSpeechSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    Boolean(window.speechSynthesis)
+  );
 }
 
 function getVoicesList(): SpeechSynthesisVoice[] {

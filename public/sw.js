@@ -1,5 +1,6 @@
-const CACHE_VERSION = 'verba-shell-v6';
-const PACK_CACHE = 'verba-packs-v6';
+const CACHE_VERSION = 'verba-shell-v7';
+const PACK_CACHE = 'verba-packs-v7';
+const AUDIO_CACHE = 'verba-audio-cache-v1';
 
 const APP_SHELL_URLS = [
   '/',
@@ -80,7 +81,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_VERSION && key !== PACK_CACHE)
+            .filter(
+              (key) =>
+                key !== CACHE_VERSION &&
+                key !== PACK_CACHE &&
+                key !== AUDIO_CACHE
+            )
             .map((key) => caches.delete(key))
         )
       )
@@ -95,9 +101,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (!url.protocol.startsWith('http')) return;
 
-  // Ignore Vite HMR, websockets et endpoints internes Vercel
+  // Ignore Vite HMR, websockets, endpoints API et internes Vercel
   if (
     url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname.includes('__vite') ||
     isAuthOrRedirectUrl(request.url)
   ) {

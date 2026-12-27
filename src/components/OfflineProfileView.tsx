@@ -23,7 +23,7 @@ import type {
   UserProfile,
 } from '../types';
 import { checkAndApplySWUpdate } from '../utils/registerSW';
-import { getInstalledVoicesReport } from '../utils/speech';
+import { getInstalledVoicesReport, isSpeechSupported } from '../utils/speech';
 import {
   getTTSMode,
   playHardwareBeepTest,
@@ -84,12 +84,13 @@ export function OfflineProfileView({
   }, [profile.displayName]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!isSpeechSupported()) return;
+    const synth = window.speechSynthesis;
     const refresh = () => setVoicesReport(getInstalledVoicesReport());
     refresh();
-    window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+    synth.addEventListener?.('voiceschanged', refresh);
     return () => {
-      window.speechSynthesis.removeEventListener?.('voiceschanged', refresh);
+      synth.removeEventListener?.('voiceschanged', refresh);
     };
   }, []);
 
@@ -296,7 +297,7 @@ export function OfflineProfileView({
               Test audio direct (FR / EN / ES / DE)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Appel synchrone <span className="font-mono">speechSynthesis.speak()</span> sans audio concurrent (compatible PWA standalone).
+              Synthèse vocale native (<span className="font-mono">speechSynthesis</span>) avec secours automatique audio MP3 mis en cache pour les WebViews Android.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -342,6 +343,7 @@ export function OfflineProfileView({
                 { id: 'auto', label: 'Auto (PWA)' },
                 { id: 'system-lang', label: 'Langue seule' },
                 { id: 'local-voice', label: 'Voix locale' },
+                { id: 'audio-fallback', label: 'Audio web (WebView)' },
               ] as const
             ).map((opt) => (
               <button
@@ -389,7 +391,9 @@ export function OfflineProfileView({
                 setVoiceTestStatus(
                   res.supported
                     ? `Moteur TTS réinitialisé (${res.voicesCount} voix détectée(s)).`
-                    : 'speechSynthesis non pris en charge.'
+                    : res.fallbackReady
+                    ? 'WebView sans speechSynthesis : secours audio HTML5 prêt (cache hors ligne actif).'
+                    : 'Lecteur audio indisponible sur cet appareil.'
                 );
               }}
               className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
@@ -414,7 +418,13 @@ export function OfflineProfileView({
                       setVoiceDiag(info);
                     },
                     onError: (err) => {
-                      setVoiceTestError(`Erreur audio (${preset.lang}) : ${err}`);
+                      const friendly =
+                        err === 'offline-no-cache'
+                          ? 'Hors ligne : connectez-vous une fois en Wi-Fi pour mettre l’audio en cache.'
+                          : err === 'audio-load-error'
+                          ? 'Impossible de charger l’audio distant.'
+                          : err;
+                      setVoiceTestError(`Erreur audio (${preset.lang}) : ${friendly}`);
                     },
                   });
                 }}
@@ -437,17 +447,27 @@ export function OfflineProfileView({
             {voiceTestError}
           </p>
         )}
+        {!isSpeechSupported() && (
+          <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 rounded-xl px-3.5 py-2.5 leading-relaxed">
+            Ce conteneur Android (WebView) n’intègre pas <span className="font-mono">speechSynthesis</span>. L’application bascule automatiquement vers le lecteur audio MP3 avec cache local. Pour des voix 100 % hors ligne natives, ouvrez le site dans <strong>Chrome</strong> puis choisissez <em>Installer l’application</em>.
+          </p>
+        )}
         {voiceDiag && (
           <div className="space-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono leading-relaxed">
             <p>
               Mode : {voiceDiag.standalone ? 'PWA standalone' : 'Navigateur'} · Stratégie :{' '}
-              {voiceDiag.strategy === 'lang-only' ? 'u.lang seul' : 'voix assignée'} · Langue :{' '}
-              {voiceDiag.lang} · Voix détectées : {voiceDiag.voicesCount} · Voix utilisée :{' '}
+              {voiceDiag.strategy === 'audio-fallback'
+                ? 'HTML5 <audio> (secours WebView)'
+                : voiceDiag.strategy === 'lang-only'
+                ? 'u.lang seul'
+                : 'voix assignée'}{' '}
+              · Langue : {voiceDiag.lang} · Voix détectées : {voiceDiag.voicesCount} · Voix utilisée :{' '}
               {voiceDiag.voiceUsed ?? 'par défaut OS'}
             </p>
             <p>
               Événements : {voiceDiag.events.join(' → ') || voiceDiag.status}
-              {voiceDiag.retriedWithoutVoice ? ' (relance sans voix forcée)' : ''}
+              {voiceDiag.fallbackSource ? ` · Source : ${voiceDiag.fallbackSource}` : ''}
+              {voiceDiag.retriedWithoutVoice ? ' (relance automatique)' : ''}
               {voiceDiag.errorCode ? ` · Détail : ${voiceDiag.errorCode}` : ''}
             </p>
           </div>
@@ -544,7 +564,13 @@ export function OfflineProfileView({
                           setVoiceDiag(info);
                         },
                         onError: (err) => {
-                          setVoiceTestError(`Erreur audio (${preset.lang}) : ${err}`);
+                          const friendly =
+                            err === 'offline-no-cache'
+                              ? 'Hors ligne : connectez-vous une fois en Wi-Fi pour mettre l’audio en cache.'
+                              : err === 'audio-load-error'
+                              ? 'Impossible de charger l’audio distant.'
+                              : err;
+                          setVoiceTestError(`Erreur audio (${preset.lang}) : ${friendly}`);
                         },
                       });
                     }}

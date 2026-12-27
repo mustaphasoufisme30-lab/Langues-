@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAudioCacheKey,
+  buildDirectTTSUrl,
+  buildProxyTTSUrl,
   detectStandalonePWA,
   isSilentCancelError,
   normalizeLangTag,
+  normalizeTTSLangShort,
   resolveTTSLang,
   selectBestVoice,
   shouldAssignVoice,
   shouldRetryWithoutVoice,
+  shouldUseAudioFallback,
+  splitTTSText,
 } from './ttsCore';
 
 test('resolveTTSLang maps short language codes to exact BCP-47 tags', () => {
@@ -24,6 +30,14 @@ test('normalizeLangTag handles Android underscore format and casing', () => {
   assert.equal(normalizeLangTag('de-DE'), 'de-de');
 });
 
+test('normalizeTTSLangShort extracts supported short code', () => {
+  assert.equal(normalizeTTSLangShort('fr-FR'), 'fr');
+  assert.equal(normalizeTTSLangShort('en_GB'), 'en');
+  assert.equal(normalizeTTSLangShort('es-ES'), 'es');
+  assert.equal(normalizeTTSLangShort('de-DE'), 'de');
+  assert.equal(normalizeTTSLangShort('it-IT'), 'fr');
+});
+
 test('shouldAssignVoice skips explicit u.voice in standalone PWA auto mode', () => {
   assert.equal(shouldAssignVoice('auto', true), false);
   assert.equal(shouldAssignVoice('auto', false), true);
@@ -31,6 +45,45 @@ test('shouldAssignVoice skips explicit u.voice in standalone PWA auto mode', () 
   assert.equal(shouldAssignVoice('system-lang', false), false);
   assert.equal(shouldAssignVoice('local-voice', true), true);
   assert.equal(shouldAssignVoice('local-voice', false), true);
+  assert.equal(shouldAssignVoice('audio-fallback', false), false);
+});
+
+test('shouldUseAudioFallback triggers for missing speechSynthesis, explicit mode, and real errors', () => {
+  assert.equal(shouldUseAudioFallback('auto', false), true);
+  assert.equal(shouldUseAudioFallback('system-lang', false), true);
+  assert.equal(shouldUseAudioFallback('audio-fallback', true), true);
+  assert.equal(shouldUseAudioFallback('auto', true), false);
+  assert.equal(shouldUseAudioFallback('auto', true, 'synthesis-failed'), true);
+  assert.equal(shouldUseAudioFallback('auto', true, 'unsupported'), true);
+  assert.equal(shouldUseAudioFallback('auto', true, 'canceled'), false);
+  assert.equal(shouldUseAudioFallback('auto', true, 'interrupted'), false);
+});
+
+test('buildProxyTTSUrl, buildDirectTTSUrl and buildAudioCacheKey encode cleanly', () => {
+  assert.equal(
+    buildProxyTTSUrl('fr-FR', 'Bonjour, test'),
+    '/api/tts?lang=fr-FR&text=Bonjour%2C%20test'
+  );
+  assert.equal(
+    buildDirectTTSUrl('es-ES', '¡Hola!'),
+    'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=es&q=%C2%A1Hola!'
+  );
+  assert.equal(
+    buildAudioCacheKey('de-DE', '  Hallo,  Test '),
+    '/__tts-cache/de?q=hallo%2C%20test'
+  );
+});
+
+test('splitTTSText preserves short phrases and splits long sentences cleanly', () => {
+  assert.deepEqual(splitTTSText('Bonjour, comment allez-vous ?'), [
+    'Bonjour, comment allez-vous ?',
+  ]);
+  const longText =
+    'Bonjour et bienvenue dans ce cours complet. Nous allons apprendre à saluer, à poser des questions simples, et à répondre naturellement dans la vie quotidienne.';
+  const parts = splitTTSText(longText, 80);
+  assert.ok(parts.length >= 2);
+  assert.ok(parts.every((p) => p.length <= 80 && p.length > 0));
+  assert.equal(parts.join(' '), longText);
 });
 
 test('selectBestVoice prefers local exact, local base, remote exact, remote base', () => {

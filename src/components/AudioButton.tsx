@@ -68,11 +68,11 @@ export function AudioButton({
     setTtsError(null);
     clearSafetyTimer();
 
-    // Si le moteur OS n'émet pas onstart (ex. WebAPK muet), réinitialise proprement le bouton
+    // Si le moteur OS ou le réseau met trop de temps à démarrer, réinitialise proprement le bouton
     safetyTimerRef.current = window.setTimeout(() => {
       setIsPlaying(false);
       safetyTimerRef.current = null;
-    }, 4500);
+    }, 8500);
 
     const id = speakText(text, lang, rate, {
       onStart: () => {
@@ -80,7 +80,7 @@ export function AudioButton({
         safetyTimerRef.current = window.setTimeout(() => {
           setIsPlaying(false);
           safetyTimerRef.current = null;
-        }, 12000);
+        }, 16000);
       },
       onEnd: () => {
         if (playbackIdRef.current === id) {
@@ -95,11 +95,13 @@ export function AudioButton({
         }
         clearSafetyTimer();
         setIsPlaying(false);
-        setTtsError(
-          phonetic
-            ? `Lecture audio interrompue (${code}) · ${phonetic}`
-            : `Lecture audio interrompue (${code})`
-        );
+        const msg =
+          code === 'offline-no-cache'
+            ? 'Hors ligne : connectez-vous une fois pour mettre cet audio en cache.'
+            : code === 'audio-load-error'
+            ? 'Audio indisponible temporairement.'
+            : `Lecture audio interrompue (${code})`;
+        setTtsError(phonetic ? `${msg} · ${phonetic}` : msg);
       },
     });
     playbackIdRef.current = id;
