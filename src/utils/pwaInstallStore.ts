@@ -7,6 +7,8 @@ type Listener = () => void;
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installed = false;
+let prompted = false;
+let timedOut = false;
 let initialized = false;
 const listeners = new Set<Listener>();
 
@@ -19,7 +21,6 @@ function checkStandaloneNow(): boolean {
   try {
     return (
       window.matchMedia('(display-mode: standalone)').matches ||
-      window.matchMedia('(display-mode: fullscreen)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone ===
         true
     );
@@ -40,6 +41,7 @@ export function initPWAInstallListener(): void {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e as BeforeInstallPromptEvent;
+    prompted = false;
     notify();
   });
 
@@ -48,6 +50,15 @@ export function initPWAInstallListener(): void {
     deferredPrompt = null;
     notify();
   });
+
+  if (!installed) {
+    window.setTimeout(() => {
+      if (!deferredPrompt && !installed) {
+        timedOut = true;
+        notify();
+      }
+    }, 3000);
+  }
 
   try {
     const mq = window.matchMedia('(display-mode: standalone)');
@@ -74,21 +85,29 @@ export function subscribePWAInstall(listener: Listener): () => void {
 export function getPWAInstallSnapshot(): {
   deferredPrompt: BeforeInstallPromptEvent | null;
   isInstalled: boolean;
+  wasPrompted: boolean;
+  timedOut: boolean;
 } {
   return {
     deferredPrompt,
     isInstalled: installed || checkStandaloneNow(),
+    wasPrompted: prompted,
+    timedOut,
   };
 }
 
 export async function triggerNativePWAInstall(): Promise<boolean> {
   if (!deferredPrompt) return false;
+  const activePrompt = deferredPrompt;
+  deferredPrompt = null;
+  prompted = true;
+  notify();
+
   try {
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
+    await activePrompt.prompt();
+    const { outcome } = await activePrompt.userChoice;
     if (outcome === 'accepted') {
       installed = true;
-      deferredPrompt = null;
       notify();
       return true;
     }

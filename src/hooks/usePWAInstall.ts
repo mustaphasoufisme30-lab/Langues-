@@ -98,6 +98,8 @@ export function usePWAInstall() {
   return {
     isInstallable: Boolean(snap.deferredPrompt),
     isInstalled: snap.isInstalled,
+    wasPrompted: snap.wasPrompted,
+    timedOut: snap.timedOut,
     isIOS,
     isAndroid,
     isInAppWebView,
