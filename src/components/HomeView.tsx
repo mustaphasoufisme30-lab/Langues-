@@ -25,6 +25,7 @@ import type {
   UserProfile,
 } from '../types';
 import { LanguageEmblem } from './LanguageEmblem';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeViewProps {
   profile: UserProfile;
@@ -116,6 +117,9 @@ export function HomeView({
           </span>
         </div>
       </div>
+
+      {/* Prominent PWA Install Banner (auto-hides once installed in standalone mode) */}
+      <PWAInstallButton variant="banner" />
 
       {/* Primary Hero Card + Daily Goal Split */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">

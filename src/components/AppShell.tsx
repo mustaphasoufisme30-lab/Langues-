@@ -14,6 +14,7 @@ import type { ActiveTab, LanguageCode, UserProfile } from '../types';
 import { LANGUAGE_META } from '../data/languages/meta';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { LanguageEmblem } from './LanguageEmblem';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AppShellProps {
   activeTab: ActiveTab;
@@ -103,8 +104,9 @@ export function AppShell({
           })}
         </nav>
 
-        {/* Compact Language Switcher in Sidebar */}
+        {/* Compact Language Switcher & Install in Sidebar */}
         <div className="pt-5 border-t border-slate-200/80 dark:border-slate-800 space-y-4">
+          <PWAInstallButton variant="sidebar" />
           <div>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
               Langue active
