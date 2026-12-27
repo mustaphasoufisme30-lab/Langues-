@@ -1,0 +1,212 @@
+name: Build APK (TWA)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    env:
+      SITE_URL: https://mahfoud-langues.vercel.app
+      MANIFEST_URL: https://mahfoud-langues.vercel.app/manifest.webmanifest
+      PACKAGE_ID: com.formation.langues
+      KEY_ALIAS: android
+      KEYSTORE_PATH: ${{ github.workspace }}/twa-build/android.keystore
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install Bubblewrap CLI
+        run: npm install -g @bubblewrap/cli
+
+      - name: Configure Bubblewrap (non-interactive)
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          cat > "$HOME/.bubblewrap/config.json" <<EOF
+          {
+            "jdkPath": "${JAVA_HOME}",
+            "androidSdkPath": "${SDK_PATH}"
+          }
+          EOF
+
+      - name: Generate signing keystore
+        env:
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p twa-build
+          KS_PASS="${SECRET_KEYSTORE_PASSWORD:-$(openssl rand -hex 16)}"
+          K_PASS="${SECRET_KEY_PASSWORD:-$KS_PASS}"
+          echo "::add-mask::$KS_PASS"
+          echo "::add-mask::$K_PASS"
+          echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "BUBBLEWRAP_KEY_PASSWORD=$K_PASS" >> "$GITHUB_ENV"
+          keytool -genkeypair \
+            -v \
+            -keystore "$KEYSTORE_PATH" \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$KS_PASS" \
+            -keypass "$K_PASS" \
+            -dname "CN=Formation des langues, OU=Mobile, O=Formation des langues, L=Paris, S=IDF, C=FR"
+
+      - name: Initialize TWA manifest from live PWA manifest
+        working-directory: twa-build
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+
+          (async () => {
+            const siteUrl = process.env.SITE_URL;
+            const manifestUrl = process.env.MANIFEST_URL;
+            const packageId = process.env.PACKAGE_ID;
+            const keystorePath = process.env.KEYSTORE_PATH;
+            const keyAlias = process.env.KEY_ALIAS;
+
+            const urlObj = new URL(siteUrl);
+            const res = await fetch(manifestUrl);
+            if (!res.ok) {
+              throw new Error(`Impossible de charger ${manifestUrl} (HTTP ${res.status})`);
+            }
+            const manifest = await res.json();
+
+            const icons = Array.isArray(manifest.icons) ? manifest.icons : [];
+            const pickIcon = (purpose, minSize) => {
+              const filtered = icons.filter((i) => {
+                const p = String(i.purpose || 'any');
+                const size = parseInt(String(i.sizes || '0').split('x')[0], 10) || 0;
+                return p.includes(purpose) && size >= minSize;
+              });
+              filtered.sort((a, b) => {
+                const sa = parseInt(String(a.sizes || '0').split('x')[0], 10) || 0;
+                const sb = parseInt(String(b.sizes || '0').split('x')[0], 10) || 0;
+                return sb - sa;
+              });
+              return filtered[0];
+            };
+
+            const resolveUrl = (src) => (src ? new URL(src, siteUrl).toString() : '');
+            const anyIcon = pickIcon('any', 512) || pickIcon('any', 192) || icons[0];
+            const maskableIcon = pickIcon('maskable', 192) || anyIcon;
+
+            const themeColor = manifest.theme_color || '#4F46E5';
+            const backgroundColor = manifest.background_color || '#F8FAFC';
+            const appName = manifest.name || 'Formation des langues';
+            const launcherName = (manifest.short_name || appName).slice(0, 12);
+            const startUrl = manifest.start_url || '/';
+
+            const twaManifest = {
+              packageId,
+              host: urlObj.host,
+              name: appName,
+              launcherName,
+              display: manifest.display || 'standalone',
+              themeColor,
+              themeColorDark: themeColor,
+              navigationColor: backgroundColor,
+              navigationColorDark: '#0F172A',
+              navigationDividerColor: backgroundColor,
+              navigationDividerColorDark: '#0F172A',
+              backgroundColor,
+              enableNotifications: false,
+              startUrl,
+              iconUrl: resolveUrl(anyIcon && anyIcon.src),
+              maskableIconUrl: resolveUrl(maskableIcon && maskableIcon.src),
+              splashScreenFadeOutDuration: 300,
+              signingKey: {
+                path: keystorePath,
+                alias: keyAlias,
+              },
+              appVersionName: '1.0.0',
+              appVersionCode: 1,
+              shortcuts: [],
+              generatorApp: 'bubblewrap-cli',
+              webManifestUrl: manifestUrl,
+              fallbackType: 'customtabs',
+              features: {},
+              alphaDependencies: {
+                enabled: false,
+              },
+              enableSiteSettingsShortcut: true,
+              isChromeOSOnly: false,
+              isMetaQuest: false,
+              fullScopeUrl: new URL(manifest.scope || '/', siteUrl).toString(),
+              minSdkVersion: 21,
+              orientation: manifest.orientation || 'portrait-primary',
+              fingerprints: [],
+              additionalTrustedOrigins: [],
+              retainedBundles: [],
+              appVersion: '1.0.0',
+            };
+
+            fs.writeFileSync('twa-manifest.json', JSON.stringify(twaManifest, null, 2));
+            console.log('twa-manifest.json généré :', JSON.stringify({
+              packageId: twaManifest.packageId,
+              name: twaManifest.name,
+              launcherName: twaManifest.launcherName,
+              iconUrl: twaManifest.iconUrl,
+              themeColor: twaManifest.themeColor,
+              backgroundColor: twaManifest.backgroundColor,
+            }, null, 2));
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Generate Android project & build APK
+        working-directory: twa-build
+        run: |
+          yes | bubblewrap update --skipVersionUpgrade || true
+          bubblewrap build --skipPwaValidation
+
+      - name: Rename APK to app-release.apk
+        working-directory: twa-build
+        run: |
+          if [ -f app-release-signed.apk ]; then
+            cp app-release-signed.apk app-release.apk
+          elif [ -f app/build/outputs/apk/release/app-release-signed.apk ]; then
+            cp app/build/outputs/apk/release/app-release-signed.apk app-release.apk
+          elif [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk app-release.apk
+          else
+            FOUND=$(find . -maxdepth 6 -name "*.apk" | head -n 1)
+            if [ -z "$FOUND" ]; then
+              echo "Aucun fichier APK trouvé."
+              exit 1
+            fi
+            cp "$FOUND" app-release.apk
+          fi
+          ls -lh app-release.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release.apk
+          path: twa-build/app-release.apk
+          if-no-files-found: error
